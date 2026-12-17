@@ -4,6 +4,8 @@ A system design framework and five worked case studies for enterprise AI. Design
 
 **For:** Applied AI Architect, AI Solutions Architect, Forward Deployed Engineer and AI Customer Engineer interviews, and real design reviews.
 
+**Read the blog post:** [How to Answer an AI System Design Interview Question](https://ankitgoelcmu.medium.com/how-to-answer-an-ai-system-design-interview-question-574fe4016e47) is the short version, with one full example.
+
 ## Start here
 
 1. Read the [interview framework](framework/01-interview-framework.md). It takes about 10 minutes.
