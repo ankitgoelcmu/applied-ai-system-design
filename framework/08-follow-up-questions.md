@@ -11,10 +11,12 @@ These come up in almost any AI design discussion. Give the **headline first**, t
 | 5 | [What if RAG returns irrelevant documents?](#5-what-if-rag-returns-irrelevant-documents) |
 | 6 | [How do you prevent infinite loops?](#6-how-do-you-prevent-infinite-loops) |
 | 7 | [How do you change the prompt or model safely?](#7-how-do-you-change-the-prompt-or-model-safely) |
-| 8 | [How do you cut cost by half?](#8-how-do-you-cut-cost-by-half) |
+| 8 | [How do you optimize cost?](#8-how-do-you-optimize-cost) |
 | 9 | [When would you fine-tune?](#9-when-would-you-fine-tune) |
 | 10 | [Build or buy?](#10-build-or-buy) |
 | 11 | [The assistant is too slow. How do you troubleshoot it?](#11-the-assistant-is-too-slow-how-do-you-troubleshoot-it) |
+| 12 | [Open or closed model: how do you choose?](#12-open-or-closed-model-how-do-you-choose) |
+| 13 | [How do you stop a retry from refunding twice?](#13-how-do-you-stop-a-retry-from-refunding-twice) |
 
 ## 1. Why not use an agent for everything?
 
@@ -105,19 +107,34 @@ Meanwhile, the assistant should decline when nothing relevant is found. Re-run t
 
 Pin the model version where the provider allows it, so behaviour doesn't change without you knowing.
 
-## 8. How do you cut cost by half?
+## 8. How do you optimize cost?
 
-> "I'd find where the tokens go first. It's usually repeated input, not output."
+> "I'd find where the money goes first. In a multi-step assistant, it's often the same input sent again and again. Then I'd make one change at a time and re-run the tests."
 
-| Option | Best when | Watch for |
+**Try these in order.** The first ones carry the least risk to quality.
+
+| Option | How it saves | Watch for |
 |---|---|---|
-| Cache the fixed part of the prompt | Long instructions, many turns | Changing text placed too early in the prompt |
-| Send less context | Many passages or a long history | Lower quality. Re-test |
-| Use fewer steps | Agents that look up the same thing twice | Missing evidence |
-| Send simple requests to a smaller model | A clear mix of easy and hard | Wrong routing |
-| Process in batches | Work that can wait | Longer delays |
+| 1. Skip the model | Fixed lookups and menus use no tokens | Requests that only look simple |
+| 2. Cache the fixed part of the prompt | Repeated input is billed at a lower rate | Put fixed text first. Some providers charge extra to store it |
+| 3. Send less context | Fewer passages, shorter history, smaller tool results | Missing evidence |
+| 4. Use fewer steps | Each agent step sends the history again | Skipped checks |
+| 5. Limit output | Output tokens usually cost more than input | Answers cut short |
+| 6. Use a smaller model for simple requests | Lower price per token | Wrong routing |
+| 7. Process in batches | Many providers discount work that can wait | Not for live chat |
+| 8. Self-host | Replaces a per-token price with a mostly fixed cost | Needs steady, high use. See [question 12](#12-open-or-closed-model-how-do-you-choose) |
 
-Track cost per **completed** task. A cheaper system that fails more often may cost more overall.
+**Worked example:** the [retail assistant](../case-studies/04-retail-service-agent.md#9-cost-and-latency) makes 12 model calls per chat, at the [placeholder prices](../README.md#about-the-numbers). Assume 3,500 of the 5,000 input tokens never change, and cached input costs 10% of the normal price.
+
+| Change | Average cost per chat | Total saving |
+|---|---|---|
+| Starting point | $0.069 | |
+| Cache the fixed 3,500 tokens | $0.034 | 50% |
+| Also answer order status (45% of chats) without a model | $0.019 | 73% |
+
+Neither change needs a smaller model. The example ignores cache storage fees and assumes every chat costs the same.
+
+**Keep it under control:** set a budget for each task, team and customer. Alert on cost per **completed** task. A cheaper system that fails more often may cost more overall.
 
 ## 9. When would you fine-tune?
 
@@ -168,3 +185,87 @@ Here a smaller model would barely help the slow requests. The order system is th
 | Total time is fine, but it feels slow | Stream the answer, and show progress |
 
 **Finally, prove it.** Compare before and after on the same traffic. Check that quality, errors and cost still meet the bar.
+
+## 12. Open or closed model: how do you choose?
+
+> "I'd choose on data rules, quality on our own tests, and total cost. I'd usually start with a closed model through an API to prove the use case, unless data can't leave the customer's environment."
+
+Two separate choices often get mixed up:
+
+- **The model:** closed (only the provider has the weights) or open-weight (you can download it).
+- **Where it runs:** a provider's API, your cloud account or your own hardware.
+
+An open-weight model can also be used through a provider's API. Open doesn't have to mean self-hosted.
+
+| | Closed model | Open-weight model |
+|---|---|---|
+| **Quality** | Often strongest on the hardest tasks | Can be enough for narrow tasks. Test it |
+| **Data control** | Sent to a provider, under contract terms | Can stay fully inside your environment |
+| **Cost** | Pay per token | Pay per token through a host, or a mostly fixed cost if self-hosted |
+| **Customization** | Limited to what the provider offers | Full fine-tuning and control of serving |
+| **Version control** | Provider can retire a version | You keep the version as long as you want |
+| **Operations** | Provider runs it | You run GPUs, scaling, security fixes and on-call, if self-hosted |
+| **Lock-in** | Higher | Lower, but prompts and tuning still need rework |
+| **Legal** | Contract and usage terms | Licences differ. Some limit commercial use |
+
+**Choose closed when** you need to start fast, use is low or uneven, or the task needs the strongest model.
+
+**Choose open-weight when** data must stay inside, you need deep customization, or a smaller model passes your tests at high, steady volume.
+
+**Use both when** requests vary. For example, an open model handles sensitive or simple work, and a closed model handles hard cases that are allowed to leave.
+
+**Check the cost claim.** Take the [knowledge assistant](../case-studies/01-enterprise-rag-assistant.md#9-cost-and-latency), and assume a GPU server costs $3 an hour, with two for reliability:
+
+| Item | Arithmetic | Per month |
+|---|---|---|
+| API | 880,000 questions × $0.007 | $6,160 |
+| Two GPU servers | 2 × $3 × 730 hours | $4,380 |
+| Difference | | $1,780 |
+
+Self-hosting looks cheaper, but $1,780 a month won't pay for the people who run it. You would also need to show that two servers can handle the peak. At this size, choose it for **data control**, not for savings.
+
+## 13. How do you stop a retry from refunding twice?
+
+> "I treat a timeout as 'unknown', not 'failed'. Each refund gets one unique key, saved before the first attempt. Every retry uses the same key, so the refund service can ignore repeats."
+
+An operation is **idempotent** if doing it twice has the same effect as doing it once. Reads usually are. Refunds, bookings, emails and new tickets are not, unless you design them to be.
+
+**Why agents make this harder:** a model that sees a timeout may simply call the tool again. It may also change the amount or start a new request. So the retry rules belong in code, not in the prompt.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: save key and amount
+    Pending --> Confirmed: provider says done
+    Pending --> Failed: provider clearly refuses
+    Pending --> Unknown: timeout or lost reply
+    Unknown --> Confirmed: check or retry with same key
+    Unknown --> Failed: check shows it was refused
+    Unknown --> Review: still unclear
+    Confirmed --> [*]
+    Failed --> [*]
+    Review --> [*]
+```
+
+**Design rules**
+
+| Rule | Prevents |
+|---|---|
+| Code creates the key, never the model | A new key on each retry |
+| Save the key and details **before** calling the provider | Losing track after a crash |
+| Reject the same key with different details | Changing the amount on a retry |
+| Allow only one record per key in the database | Two servers sending the same refund at once |
+| Pass the key on to the payment provider | A duplicate further down the line |
+| Limit total refunds per item | A second request in a new chat, with a new key |
+| Compare records with the provider every day | Errors that the other rules missed |
+
+The key stops a repeated **attempt**. The limit per item stops a repeated **request**. You need both.
+
+**Follow-ups to expect**
+
+- **What if the provider doesn't support keys?** Look up the refund before trying again. If the result is unclear, send it to a person. Don't retry blindly.
+- **How long do you keep keys?** Longer than any retry could happen, including queued jobs. Check how long the provider remembers them too.
+- **What does the customer see?** "Your refund is being confirmed." Never say "done" while the state is unknown.
+- **What if a task has several writes?** Give each step its own key and save progress after each one. If a later step fails, continue from there or run a planned undo step.
+- **How do you test it?** Drop the reply **after** the refund succeeds, then check that the payment records show exactly one refund.
+
+The [retail case](../case-studies/04-retail-service-agent.md#refund-once-and-only-once) shows this step by step.

@@ -39,7 +39,7 @@ New to this? Do them in order. Each case adds a new problem to the ones before i
 | [5. Evaluation](framework/05-evaluation.md) | Define "good" and prove the system meets it |
 | [6. Talking to executives](framework/06-talking-to-executives.md) | Explain value, handle objections and say no well |
 | [7. Scorecard](framework/07-scorecard.md) | Grade a practice run |
-| [8. Follow-up questions](framework/08-follow-up-questions.md) | Prepare for eleven questions that come up in most designs |
+| [8. Follow-up questions](framework/08-follow-up-questions.md) | Prepare for thirteen common questions, including cost, open or closed models, and safe retries |
 | [9. Building blocks](framework/09-building-blocks.md) | Assemble an architecture from twelve common parts |
 | [Case study template](framework/case-study-template.md) | Write your own case |
 
