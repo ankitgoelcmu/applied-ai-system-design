@@ -6,6 +6,8 @@ A system design framework, seven worked case studies and 140 AI basics review qu
 
 **Read the blog post:** [How to Answer an AI System Design Interview Question](https://ankitgoelcmu.medium.com/how-to-answer-an-ai-system-design-interview-question-574fe4016e47) is the short version, with one full example.
 
+**More on agentic AI:** [my Medium blog](https://medium.com/@ankitgoelcmu) explains the agentic AI concepts behind these designs.
+
 **Brush up on the basics:** [140 AI basics questions](ai-basics/README.md) with short answers, on generative AI, RAG, agents, LLMs, MCP, vector databases and prompt engineering.
 
 ## Start here
