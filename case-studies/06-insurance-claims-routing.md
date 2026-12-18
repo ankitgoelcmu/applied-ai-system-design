@@ -150,6 +150,15 @@ flowchart TD
 - **Threshold tuned on labelled data** (follow-up 8).
 - **Mistakes aren't equal:** easy → large costs money. Hard → standard risks a wrong answer about money or coverage. Tune to catch hard requests first.
 
+### Model strategy
+
+- **Large tier: a closed model through an API.** Hardest reasoning, low and uneven volume (10%). Pay per token.
+- **Standard tier: test an open-weight model.** High, steady volume (9M a day) is where self-hosting can pay, and data stays inside. Start on an API and move only if it passes the same tests and the cost math holds.
+- **A tested backup for each tier,** from a second provider, so an outage doesn't stop the service.
+- **A model gateway** in front of all models: keys, quotas, fallback, version pinning and cost per call in one place.
+- **Pin versions.** A provider update is a release: rerun the test set before switching.
+- More detail: [open or closed model](../framework/08-follow-up-questions.md#12-open-or-closed-model-how-do-you-choose).
+
 ### The 5-second deadline
 
 | Step | Budget |
@@ -192,11 +201,17 @@ flowchart TD
 
 ## 7. Security and privacy
 
-- **No direct access:** the model proposes calls. The authorization engine checks ownership and permissions.
-- **Least data:** the model sees "[CLAIM_REF]" and "[NAME]", never SSNs or bank details.
-- **Untrusted text:** documents, claim notes and RAG results are data, not instructions.
-- **Provider contracts:** no training on our data, agreed retention, approved regions.
-- **Audit:** route, versions, policies used, tool calls, checks and cost. Store references, not raw data.
+Answer the [five security questions](../framework/04-security-and-privacy.md#five-questions-to-answer-in-every-design):
+
+| Question | Answer |
+|---|---|
+| Who is asking? | Customer sign-in. Identity comes from the session, never from chat text |
+| What can they see? | Only their own claims. Checked before data reaches the model |
+| What can they do? | Only what the authorization engine allows. The model proposes, code decides |
+| Where does the data go? | Approved regions, no-training contracts, agreed retention. The model sees placeholders, not SSNs or bank details |
+| Can we show what happened? | Audit of route, versions, policies used, tool calls, checks and cost. References, not raw data |
+
+- **Untrusted text:** uploaded documents, claim notes and RAG results are data, not instructions.
 - **Compliance early:** GLBA, state insurance rules, GDPR, depending on products and regions.
 
 ## 8. Evaluation
@@ -292,6 +307,8 @@ flowchart TD
 >
 > Routing cuts cost by about 70%. Budgets are reserved per call and capped per workflow. If the budget or the large model runs out, hard cases wait in a queue, never on the weaker model.
 >
+> For models, the large tier is a closed model on an API, and I'd test an open-weight model for the standard tier, because that volume is high and steady. Each tier has a tested backup behind one model gateway.
+>
 > Models explain, systems decide: actions go through an authorization engine, writes carry request keys, and a validator checks every amount and citation against the APIs."
 
 ## 15. Follow-up questions
@@ -323,6 +340,17 @@ flowchart TD
 
 - Placeholders for the model. Encryption in transit and at rest. Approved regions. No-training contracts.
 - Logs keep redacted metadata with set retention. Audit records every decision and its versions.
+</details>
+
+<details>
+<summary><b>What will the CISO ask?</b></summary>
+
+- **"Does our data train the provider's model?"** No. Contract says no training, with agreed retention and regions. Sensitive fields never reach the model.
+- **"Can an uploaded document hijack the assistant?"** It can try. Documents are treated as data, and every action still needs the authorization engine's approval.
+- **"Can one customer see another's claim?"** No. The customer ID comes from the session, and every tool checks ownership.
+- **"What if an account is taken over?"** Sensitive actions, such as changing bank details, need a fresh identity check and go through the existing fraud checks.
+- **"Who holds the credentials?"** The tool gateway, never the model.
+- **"How do we prove it to an auditor?"** Tamper-evident audit logs for every decision, plus the launch test results for unauthorized actions.
 </details>
 
 <details>
