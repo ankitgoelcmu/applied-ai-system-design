@@ -15,7 +15,7 @@ A system design framework, seven worked case studies and 140 AI basics review qu
 1. Read the [framework](framework/README.md). It's one page and takes about 10 minutes.
 2. Pick a case below. Read only the question, then set a timer and answer out loud.
 3. Compare your answer with the walk-through.
-4. Practise the [follow-up questions](framework/follow-up-questions.md).
+4. Practise the [follow-up questions](#follow-up-questions) below.
 5. Score yourself with the [scorecard](framework/README.md#what-interviewers-grade).
 
 ## The seven cases
@@ -38,7 +38,27 @@ New to this? Do them in order. Each case adds a new problem to the ones before i
 
 **[One page](framework/README.md):** how AI design differs from classic system design · the 9-step answer with timings · how to talk through it · choosing an approach · five security questions · evaluation · building blocks · talking to executives · what interviewers grade · red flags.
 
-Also: [13 follow-up questions](framework/follow-up-questions.md) with model answers, and a [case study template](framework/case-study-template.md) to write your own.
+Also: a [case study template](framework/case-study-template.md) to write your own.
+
+## Follow-up questions
+
+Interviewers ask these after almost any design. Each has a short model answer: the headline first, then the reasons.
+
+| # | Question |
+|---|---|
+| 1 | [Why not use an agent for everything?](framework/follow-up-questions.md#1-why-not-use-an-agent-for-everything) |
+| 2 | [Why not use the largest model?](framework/follow-up-questions.md#2-why-not-use-the-largest-model) |
+| 3 | [What if the model API is unavailable?](framework/follow-up-questions.md#3-what-if-the-model-api-is-unavailable) |
+| 4 | [How would you handle 100,000 users?](framework/follow-up-questions.md#4-how-would-you-handle-100000-users) |
+| 5 | [What if RAG returns irrelevant documents?](framework/follow-up-questions.md#5-what-if-rag-returns-irrelevant-documents) |
+| 6 | [How do you prevent infinite loops?](framework/follow-up-questions.md#6-how-do-you-prevent-infinite-loops) |
+| 7 | [How do you change the prompt or model safely?](framework/follow-up-questions.md#7-how-do-you-change-the-prompt-or-model-safely) |
+| 8 | [How do you optimize cost?](framework/follow-up-questions.md#8-how-do-you-optimize-cost) |
+| 9 | [When would you fine-tune?](framework/follow-up-questions.md#9-when-would-you-fine-tune) |
+| 10 | [Build or buy?](framework/follow-up-questions.md#10-build-or-buy) |
+| 11 | [The assistant is too slow. How do you troubleshoot it?](framework/follow-up-questions.md#11-the-assistant-is-too-slow-how-do-you-troubleshoot-it) |
+| 12 | [Open or closed model: how do you choose?](framework/follow-up-questions.md#12-open-or-closed-model-how-do-you-choose) |
+| 13 | [How do you stop a retry from refunding twice?](framework/follow-up-questions.md#13-how-do-you-stop-a-retry-from-refunding-twice) |
 
 ## About the numbers
 
