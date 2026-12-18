@@ -1,10 +1,12 @@
 # Applied AI System Design
 
-A system design framework and seven worked case studies for enterprise AI. Design only: requirements, architecture, trade-offs, security, evaluation, cost and rollout.
+A system design framework, seven worked case studies and 140 AI basics review questions for enterprise AI. Design only: requirements, architecture, trade-offs, security, evaluation, cost and rollout.
 
 **For:** Applied AI Architect, AI Solutions Architect, Forward Deployed Engineer and AI Customer Engineer interviews, and real design reviews.
 
 **Read the blog post:** [How to Answer an AI System Design Interview Question](https://ankitgoelcmu.medium.com/how-to-answer-an-ai-system-design-interview-question-574fe4016e47) is the short version, with one full example.
+
+**Brush up on the basics:** [140 AI basics questions](ai-basics/README.md) with short answers, on generative AI, RAG, agents, LLMs, MCP, vector databases and prompt engineering.
 
 ## Start here
 
@@ -13,8 +15,6 @@ A system design framework and seven worked case studies for enterprise AI. Desig
 3. Compare your answer with the walk-through.
 4. Practise the [follow-up questions](framework/follow-up-questions.md).
 5. Score yourself with the [scorecard](framework/README.md#what-interviewers-grade).
-
-Need a refresher first? Review the [AI basics](ai-basics/README.md): 140 questions on generative AI, RAG, agents, LLMs, MCP, vector databases and prompt engineering.
 
 ## The seven cases
 
