@@ -1,12 +1,12 @@
 # Case 6: Insurance claims assistant at scale
 
-> **The question.** "We're a large insurer launching an AI assistant for claims, for about 10 million users a day. Most requests are simple: claim status, filing a claim, refund questions. Some are hard: disputed claims, confusing policy rules, missing documents. We want the best model for the hard cases, but we're worried about the bill and about our promise of 5 seconds at p95. How would you design it?"
+> **The question.** "We're a large insurer launching an AI assistant for claims, for about 10 million users a day. Most requests are simple: claim status, filing a claim, refund questions. Some are hard: disputed claims, confusing policy rules, missing documents. We want the best model for the hard cases, but we're worried about the bill and about our promise of 5 seconds at p95. Our CISO is also skeptical: where the data is stored, whether providers train on it, how long it's kept and how personal data is protected. How would you design it, and how would you win the CISO over?"
 
-**Domain:** Insurance · **The hard part:** using the expensive model only where it changes the answer, inside 5 seconds
+**Domain:** Insurance · **The hard part:** using the expensive model only where it changes the answer, inside 5 seconds, with a CISO who has to say yes
 
 ## Headline
 
-> "Three tiers: plain code for lookups like claim status, a standard model for simple conversations, and the large model only for hard cases. A cheap router picks the tier. Facts come from the claims systems, never the model. One 5-second deadline covers every step, and a hard case that needs longer gets a reference number."
+> "Three tiers: plain code for lookups like claim status, a standard model for simple conversations, and the large model only for hard cases. A cheap router picks the tier. Facts come from the claims systems, never the model. One 5-second deadline covers every step, and a hard case that needs longer gets a reference number. For the CISO: approved regions only, no training on our data, short retention, and personal data masked before any model."
 
 Say this first, then ask discovery questions.
 
@@ -22,6 +22,12 @@ Say this first, then ask discovery questions.
 | Is there a monthly AI budget? | Yes, a fixed ceiling | Budgets enforced in code, not just alerts |
 | Can hard cases finish later? | Yes, with a reference number | Separate "answered" from "resolved" |
 | Do we have past conversations with outcomes? | Yes, two years | Data to build the router and the tests |
+| Where must data be stored and processed? | US only. EU customers in the EU | Providers and regions per customer group |
+| Can claims data go to an outside model provider? | Yes, under contract, with no training | API for the large tier. Open-weight option for the standard tier |
+| How long can chats and logs be kept? | 90 days for chats, 7 years for decision records | Separate stores and retention for each |
+| Which fields are most sensitive? | SSN, bank details, medical notes | Masked before the model, never logged |
+| Which rules apply? | GLBA, state insurance rules, GDPR for EU customers | Compliance team in from day one |
+| What does the CISO need to sign off? | A security review and evidence from tests | Plan the review and the evidence early |
 
 ## 2. Scope and size
 
@@ -199,7 +205,7 @@ flowchart TD
 - **One open refund request per claim,** as a business rule. A key doesn't stop a second request in a new chat.
 - More detail: [Case 4](04-retail-service-agent.md#refund-once-and-only-once).
 
-## 7. Security and privacy
+## 7. Security, privacy and the CISO
 
 Answer the [five security questions](../framework/04-security-and-privacy.md#five-questions-to-answer-in-every-design):
 
@@ -212,7 +218,23 @@ Answer the [five security questions](../framework/04-security-and-privacy.md#fiv
 | Can we show what happened? | Audit of route, versions, policies used, tool calls, checks and cost. References, not raw data |
 
 - **Untrusted text:** uploaded documents, claim notes and RAG results are data, not instructions.
-- **Compliance early:** GLBA, state insurance rules, GDPR, depending on products and regions.
+
+### Winning over a skeptical CISO
+
+Don't argue. Take each worry, show the control, and offer proof.
+
+| Worry | Control | Proof to offer |
+|---|---|---|
+| **Data residency** | Models and storage run only in approved regions. EU customers' data stays in the EU. The model gateway blocks calls to other regions | Provider region terms, and gateway logs showing every call's region |
+| **Training on our data** | Enterprise contract: no training on inputs or outputs | The signed terms, reviewed by legal |
+| **Retention** | Zero or minimal retention at the provider. Our side: 90 days for chats, 7 years for decision records, then automatic deletion | Provider terms, and deletion job reports |
+| **Privacy** | SSNs, bank details and medical notes are masked before the model and never logged. Only what each task needs is sent | Test results showing no sensitive fields in prompts or logs |
+| **Leaks between customers** | Customer ID from the session. Every tool checks ownership | Attack test results: zero cross-customer reads |
+| **"Still too risky"** | Offer an open-weight model in our own cloud for the most sensitive work. Nothing leaves our environment | A pilot on that setup with the same tests |
+
+- **Bring the CISO in early.** Ask which data worries them most, and start without it if needed.
+- **Start low-risk:** claim status first, which sends no personal data to any model.
+- **Give them an off switch:** they can turn off any tier or provider at the model gateway.
 
 ## 8. Evaluation
 
@@ -309,6 +331,8 @@ Answer the [five security questions](../framework/04-security-and-privacy.md#fiv
 >
 > For models, the large tier is a closed model on an API, and I'd test an open-weight model for the standard tier, because that volume is high and steady. Each tier has a tested backup behind one model gateway.
 >
+> For the CISO, I'd take each worry with a control and proof: approved regions only, no-training contracts, short retention with automatic deletion, and sensitive fields masked before any model. If that's still too much, the most sensitive work can run on an open-weight model in our own cloud. And I'd start with claim status, which sends no personal data to a model.
+>
 > Models explain, systems decide: actions go through an authorization engine, writes carry request keys, and a validator checks every amount and citation against the APIs."
 
 ## 15. Follow-up questions
@@ -340,17 +364,6 @@ Answer the [five security questions](../framework/04-security-and-privacy.md#fiv
 
 - Placeholders for the model. Encryption in transit and at rest. Approved regions. No-training contracts.
 - Logs keep redacted metadata with set retention. Audit records every decision and its versions.
-</details>
-
-<details>
-<summary><b>What will the CISO ask?</b></summary>
-
-- **"Does our data train the provider's model?"** No. Contract says no training, with agreed retention and regions. Sensitive fields never reach the model.
-- **"Can an uploaded document hijack the assistant?"** It can try. Documents are treated as data, and every action still needs the authorization engine's approval.
-- **"Can one customer see another's claim?"** No. The customer ID comes from the session, and every tool checks ownership.
-- **"What if an account is taken over?"** Sensitive actions, such as changing bank details, need a fresh identity check and go through the existing fraud checks.
-- **"Who holds the credentials?"** The tool gateway, never the model.
-- **"How do we prove it to an auditor?"** Tamper-evident audit logs for every decision, plus the launch test results for unauthorized actions.
 </details>
 
 <details>
