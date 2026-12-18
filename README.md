@@ -1,6 +1,6 @@
 # Applied AI System Design
 
-A system design framework and five worked case studies for enterprise AI. Design only: requirements, architecture, trade-offs, security, evaluation, cost and rollout.
+A system design framework and six worked case studies for enterprise AI. Design only: requirements, architecture, trade-offs, security, evaluation, cost and rollout.
 
 **For:** Applied AI Architect, AI Solutions Architect, Forward Deployed Engineer and AI Customer Engineer interviews, and real design reviews.
 
@@ -14,7 +14,7 @@ A system design framework and five worked case studies for enterprise AI. Design
 4. Practise the [follow-up questions](framework/08-follow-up-questions.md).
 5. Score yourself with the [scorecard](framework/07-scorecard.md).
 
-## The five cases
+## The six cases
 
 | # | Case | Domain | The hard part |
 |---|---|---|---|
@@ -23,6 +23,7 @@ A system design framework and five worked case studies for enterprise AI. Design
 | 3 | [Financial research assistant](case-studies/03-financial-research-assistant.md) | Finance | Getting every number right, and proving it |
 | 4 | [Retail customer service assistant](case-studies/04-retail-service-agent.md) | Retail | Moving money once, and only once |
 | 5 | [Security alert investigation agent](case-studies/05-soc-investigation-agent.md) | Security | Reading data that an attacker wrote |
+| 6 | [Insurance claims assistant at scale](case-studies/06-insurance-claims-routing.md) | Insurance | Using the expensive model only where it changes the answer, inside 5 seconds |
 
 New to this? Do them in order. Each case adds a new problem to the ones before it.
 
