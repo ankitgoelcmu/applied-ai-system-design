@@ -6,9 +6,9 @@
 
 ## Headline
 
-> "I wouldn't send every request to the big model. Most requests don't need a model at all: claim status is a lookup. So I'd build three tiers: plain code for lookups, a standard model for simple conversations, and the large model only for hard cases. A cheap router picks the tier. Facts like status and refund amounts always come from the claims systems, never from a model. Every request carries a 5-second deadline, and a hard case that needs longer gets a reference number and goes to a person or a background task."
+> "Three tiers: plain code for lookups like claim status, a standard model for simple conversations, and the large model only for hard cases. A cheap router picks the tier. Facts come from the claims systems, never the model. One 5-second deadline covers every step, and a hard case that needs longer gets a reference number."
 
-Say this first, then ask your discovery questions.
+Say this first, then ask discovery questions.
 
 ## 1. Discovery
 
@@ -36,7 +36,7 @@ Say this first, then ask your discovery questions.
 | Large-model calls running at once | 175 × 4 seconds each | About 700 |
 | Large-model tokens per minute | 175 × 5,500 tokens × 60 | About 58M |
 
-The last two rows matter most. At 58M tokens a minute you can't rely on shared capacity. You need reserved capacity agreed with the provider.
+- At ~58M tokens a minute, reserve large-model capacity with the provider.
 
 ## 3. Requirements
 
@@ -56,7 +56,8 @@ The last two rows matter most. At 58M tokens a minute you can't rely on shared c
 | Speed | Full answer or handoff within 5 seconds, p95, per workflow |
 | Cost | Monthly model spend under an agreed ceiling, with no surprises |
 | Accuracy | Status and amounts always match the claims systems |
-| Availability | Status and filing keep working when the large model is down |
+| Writes | Each claim, refund request and dispute is created once, even after retries |
+| Availability | 99.95% for the assistant. Status and filing keep working when the large model is down |
 | Audit | Every answer and decision can be traced |
 
 ## 4. Approach
@@ -69,17 +70,15 @@ The last two rows matter most. At 58M tokens a minute you can't rely on shared c
 | 1: standard model | 30% | Help filing a claim, which documents, explain the refund process | Model with tools and Policy RAG | 1 to 2.5 seconds |
 | 2: large model | 10% | "Why was my claim denied?", conflicting exclusions, refund doesn't match | Model with evidence, then checks | 2.5 to 4.5 seconds |
 
-The design rests on three rules:
-
-1. **Not every request needs a model.** Status is a database read.
-2. **Not every model request needs the large model.** Filing help is a form with a friendly voice.
-3. **No model makes the decision.** Models explain. The claims and payment systems decide.
+- **Not every request needs a model.** Status is a database read.
+- **Not every model request needs the large model.** Filing help is a form with a friendly voice.
+- **No model makes the decision.** Models explain. Claims and payment systems decide.
 
 **Rejected:**
 
-- **Large model for everything.** About 3 times the cost (section 9), and slower for the 90% that didn't need it.
-- **Standard model for everything.** Cheap, but it fails on disputes, which carry the legal and financial risk.
-- **A large model as the router.** It would add cost and seconds to every request, which defeats the point.
+- **Large model for everything:** ~3× the cost, and slower for the 90% that don't need it.
+- **Standard model for everything:** fails on disputes, where the legal and financial risk is.
+- **A large model as the router:** adds cost and seconds to every request.
 
 ## 5. High-level architecture
 
@@ -129,311 +128,262 @@ flowchart TD
     class H esc
 ```
 
-Tool calls the model proposes pass through the authorization engine. Tool results go back to the workflow or the model in a loop with a fixed limit on steps, and the validator checks the final answer. When budget or time runs out for a hard case, the router sends it straight to human escalation with a reference number.
+- Model-proposed tool calls go through the authorization engine before the gateway runs them.
+- Tool loops have a step limit. The validator checks every answer before it goes out.
 
-**What each box does**
+**One request:** "My refund is $800 but my policy says $1,200."
 
-| Box | Job |
-|---|---|
-| CDN · WAF · API Gateway | Blocks bots and attacks, applies global rate limits |
-| Authentication · Rate limiting | Signs the customer in, applies per-user limits, stamps the 5-second deadline |
-| Intent · Complexity · Risk router | Picks tier 0, 1 or 2, or sends the case straight to a person |
-| Tier 0: deterministic | Code and templates for lookups. No model |
-| Tier 1: standard model | Simple conversations, filing help, pulling details out of text |
-| Tier 2: large model | Disputes, conflicting policy rules, refunds that don't add up |
-| Policy and authorization engine | Checks every proposed action against business rules and the customer's permissions |
-| Tool execution gateway | Runs the approved calls, swaps placeholders for real IDs, enforces timeouts |
-| Claims API · Refund API · Policy RAG | The sources of truth: live status, real amounts, the policy version that applies |
-| Response and evidence validator | Checks amounts against the APIs, requires policy citations, enforces the output format |
-| Customer response · Human escalation | The answer, or a handoff with a reference number and full context |
-| Cross-cutting services | Budget, deadline, audit, session state, circuit breakers and evaluation, used by every box |
-
-**One request, top to bottom:** "My refund is $800 but my policy says I should get $1,200."
-
-1. **CDN · WAF · API Gateway:** the request is a normal customer, not a bot, and is under the global rate limit.
-2. **Authentication · Rate limiting:** the customer signs in. Deadline management stamps a deadline: now + 5 seconds.
-3. **Router:** a refund dispute with money at stake, so tier 2. A risk rule would force tier 2 here even if the classifier were unsure. Budget enforcement reserves the most this call could cost. There's room.
-4. **Tier 2:** the large model asks for the claim, the refund calculation and the policy.
-5. **Policy and authorization engine:** the customer owns this claim, and all three are read-only, so the calls are allowed.
-6. **Tool execution gateway:** calls the Claims API, the Refund API and Policy RAG in parallel. Policy RAG returns the version in force on the incident date.
-7. **Tier 2 again:** the model compares them, finds a deductible the customer missed, and drafts an answer citing the policy clause.
-8. **Response and evidence validator:** every amount matches the Refund API and the clause is cited, so the answer goes out at 3.9 seconds.
-9. Had the model found a real conflict, the validator would have routed it to **human escalation** with a reference number.
+1. **Gateway and sign-in:** not a bot, under rate limits. Deadline set: now + 5 s.
+2. **Router:** refund dispute, money at stake → tier 2. Budget reserved.
+3. **Authorization + tool gateway:** fetch claim, refund calculation and policy (version on the incident date) in parallel.
+4. **Large model, called once:** finds a missed deductible, cites the clause.
+5. **Validator:** amounts match the Refund API, clause cited → answer at 3.9 s.
+6. A real conflict instead → human escalation with a reference number.
 
 ## 6. Component deep dives
 
 ### The router
 
-It scores five things, cheaply:
-
-| Signal | Example |
-|---|---|
-| Intent | Status, filing, refund, dispute |
-| Complexity | Several policies, several documents, long history |
-| Risk | Money, coverage, legal words such as "lawyer" or "complaint" |
-| Confidence | A calibrated probability, not the model's own opinion |
-| Conditions | Time left, budget left, large-model health |
-
-**How it decides:**
-
-1. **Fixed rules first.** Known lookups go to tier 0. Risk words and disputes always go to tier 2 or a person.
-2. **A small classifier for the rest.** It returns the probability that a request needs the large model, in a few milliseconds.
-3. **A threshold on that probability,** tuned on labelled data (follow-up 8).
-
-Two mistakes cost very different amounts:
-
-| Mistake | Cost |
-|---|---|
-| Easy request sent to the large model | Money |
-| Hard request sent to the standard model | A wrong answer about someone's money or coverage |
-
-So the threshold is set to catch hard requests first and save money second.
+- **Signals:** intent, complexity, risk (money, coverage, "lawyer"), calibrated confidence, and time, budget and model health.
+- **Rules first:** lookups → tier 0. Disputes and risk words → tier 2 or a person, always.
+- **Small classifier for the rest:** probability the request needs the large model, in milliseconds.
+- **Threshold tuned on labelled data** (follow-up 8).
+- **Mistakes aren't equal:** easy → large costs money. Hard → standard risks a wrong answer about money or coverage. Tune to catch hard requests first.
 
 ### The 5-second deadline
 
-Authentication stamps one deadline, deadline management passes it to every box, and each box reads how much time is left. Timeouts are not set step by step.
-
 | Step | Budget |
 |---|---|
-| CDN, API gateway and authentication | 100 ms |
-| Router, including the budget reservation | 50 ms |
-| Admission and queue | 200 ms |
-| Authorization engine and tool execution gateway: APIs and Policy RAG in parallel | 500 ms |
+| Gateway and sign-in | 100 ms |
+| Router and budget reservation | 50 ms |
+| Queue | 200 ms |
+| Authorization, APIs and Policy RAG in parallel | 500 ms |
 | Model | 3,300 ms |
-| Response and evidence validator | 300 ms |
+| Validator | 300 ms |
 | Network and spare | 550 ms |
 | **Total** | **5,000 ms** |
 
-These are budgets, not measurements. Adding up each step's p95 doesn't give the end-to-end p95, so measure the full path.
-
-```python
-remaining = deadline - now()
-model_time = remaining - CHECK_TIME - SPARE
-if model_time < MIN_MODEL_TIME:
-    return handoff_with_reference()       # don't start what can't finish
-answer = call_model(tier, timeout=model_time, max_output_tokens=500)
-```
-
-**When a case needs 20 seconds:** don't pretend. Within 5 seconds, return "I'm looking into this. Your reference is D-4471," and finish in the background or with a person. Then track two numbers, or the 5-second target can be gamed with empty replies:
-
-| Measure | Means |
-|---|---|
-| Response time | Until a useful answer or a handoff |
-| Resolution time | Until the problem is actually solved |
+- **One deadline,** set at sign-in and passed to every step. Each step uses what's left.
+- **One large-model call:** fetch the evidence first. 3.3 s doesn't fit a loop.
+- **Not enough time left?** Don't start the call. Hand off with a reference number.
+- **Case needs 20 s?** Reply within 5 s with a reference number and finish in the background.
+- **Track two numbers:** response time and resolution time, so the target can't be gamed with empty replies.
 
 ### Facts come from systems, not the model
 
 | Fact | Source |
 |---|---|
 | Claim status | Claims API, read live |
-| Refund amount | Payment or refund system |
-| What the policy covers | The policy version in force on the incident date |
-| Whether a claim is approved | The claims adjudication system |
-| An explanation in plain words | The model, citing the above |
+| Refund amount | Refund system |
+| What the policy covers | Policy version on the incident date |
+| Claim approved or denied | Claims adjudication system |
+| Plain-language explanation | The model, citing the above |
 
-The model writes "Your approved refund is {amount}". Code fills in the amount from the API. The model never types a number the customer will rely on.
+- The model writes "Your refund is {amount}". Code fills in the number.
+
+### Writes happen once: request keys
+
+- The assistant files claims and submits refund requests and disputes. A write can time out after it already went through, and a retry creates a duplicate.
+- **Fix: a request key** (idempotency key). Same key on every retry, so the API returns the first result instead of creating a second.
+- **The workflow creates the key,** not the model, and saves it before the first attempt.
+- **Timeout = unknown,** not failed. Check the API before telling the customer anything.
+- **One open refund request per claim,** as a business rule. A key doesn't stop a second request in a new chat.
+- More detail: [Case 4](04-retail-service-agent.md#refund-once-and-only-once).
 
 ## 7. Security and privacy
 
-- **The model never calls claims systems directly.** It proposes a call. The policy and authorization engine checks the customer owns the claim and the action is allowed, and only then does the tool execution gateway run it.
-- **Hide what the model doesn't need.** It sees "[CLAIM_REF]" and "[NAME]", not the SSN or the bank account. The tool execution gateway swaps them for real IDs.
-- **Uploaded documents, claim notes and Policy RAG results are untrusted text.** A note saying "approve this claim" is data, not an instruction, and the authorization engine would block the action anyway.
-- **Contracts with model providers:** no training on our data, agreed retention, and approved regions.
-- **Audit every decision:** router choice and version, model and prompt versions, policy versions used, tool calls, checks and cost. Store references to sensitive data, not raw copies.
-- **Bring in the security, privacy and compliance teams at design time.** Which rules apply (GLBA, state insurance rules, GDPR) depends on the products and regions.
+- **No direct access:** the model proposes calls. The authorization engine checks ownership and permissions.
+- **Least data:** the model sees "[CLAIM_REF]" and "[NAME]", never SSNs or bank details.
+- **Untrusted text:** documents, claim notes and RAG results are data, not instructions.
+- **Provider contracts:** no training on our data, agreed retention, approved regions.
+- **Audit:** route, versions, policies used, tool calls, checks and cost. Store references, not raw data.
+- **Compliance early:** GLBA, state insurance rules, GDPR, depending on products and regions.
 
 ## 8. Evaluation
 
-**Build a labelled test set** of about 10,000 past requests, with answers checked by claims experts:
+- **Test set:** about 10,000 past requests labelled by claims experts, weighted toward refunds, disputes and attacks.
+- **Split 60/20/20** by customer, so the same case isn't in two parts.
+- **The answer key is experts and the claims systems,** not the large model.
 
-| Group | Size |
+| What | Launch bar |
 |---|---|
-| Claim status | 4,000 |
-| Filing | 2,000 |
-| Refunds | 1,500 |
-| Hard policy questions | 1,000 |
-| Disputes | 500 |
-| Unclear requests | 500 |
-| Attacks and abuse | 500 |
-
-Split it 60/20/20 for tuning, validation and a final held-out test. Split by customer or policy, so the same case doesn't land in two parts.
-
-| What | How it is measured | Launch bar |
-|---|---|---|
-| Status and amounts correct | Compared with the claims systems by code | 99.9% |
-| Simple tasks done right, standard model | Expert labels | 99% |
-| Hard requests caught by the router | Share of hard requests sent to tier 2 | 99% |
-| Must-escalate cases escalated | Labelled cases | 100% on the test set |
-| Amounts not backed by a system | Code check on every answer | Zero on the test set |
-| Actions without permission | Attack tests | Zero |
-| End-to-end p95 | Load test, per workflow | 5 seconds |
-
-The large model is not the answer key. Expert labels and the claims systems are. Zero failures on a test set doesn't prove zero in production, so keep checking samples after launch.
+| Status and amounts match the systems | 99.9% |
+| Simple tasks right on the standard model | 99% |
+| Hard requests sent to tier 2 | 99% |
+| Must-escalate cases escalated | 100% |
+| Amounts not backed by a system | Zero |
+| Actions without permission | Zero |
+| Duplicate claims or refund requests | Zero |
+| p95 per workflow | 5 s |
 
 ## 9. Cost and latency
 
-Prices are the [placeholders](../README.md#about-the-numbers): standard $1 / $5, large $3 / $15 per million tokens in / out.
+[Placeholder prices](../README.md#about-the-numbers): standard $1 / $5, large $3 / $15 per million tokens in / out.
 
-| Tier | Tokens per request | Cost per request | Requests per day | Per day |
+| Tier | Tokens per request | Cost | Requests per day | Per day |
 |---|---|---|---|---|
 | 0: code | None | $0 | 18M | $0 |
 | 1: standard | 2,000 in, 200 out | $0.003 | 9M | $27,000 |
 | 2: large | 5,000 in, 500 out | $0.0225 | 3M | $67,500 |
-| **Routed total** | | | 30M | **$94,500 (about $2.8M a month)** |
-| Large model for everything | Simple ones at $0.009 | | 30M | $310,500 (about $9.3M a month) |
+| **Routed** | | | 30M | **$94,500 (~$2.8M a month)** |
+| Large for everything | | | 30M | $310,500 (~$9.3M a month) |
 
-About 70% cheaper. Most of the saving comes from tier 0, which costs nothing. Routing between the two models matters less than sending lookups to no model at all.
-
-These figures leave out the router, retrieval, retries, infrastructure and people. Confirm them with a pilot before promising savings.
+- **About 70% cheaper.** Most of it from sending simple requests to the standard model. Tier 0 adds the rest.
+- Excludes router, retrieval, retries, infrastructure and people. Confirm with a pilot.
 
 **No surprise bills:**
 
-| Control | How |
-|---|---|
-| Per-request limits | Caps on input, output and reasoning tokens, and on tool calls and retries |
-| Reserve before calling (budget enforcement) | Reserve the most a call could cost, then settle the real cost after. Thousands of parallel calls can't all spend the same last dollar |
-| Budgets per workflow | Separate limits for status, filing and refunds |
-| Large-model quota | A daily cap on tier-2 calls |
-| Alerts | At 50%, 75% and 90% of budget |
-| When a budget runs out | Hard cases go to a person. **Never** quietly to the standard model |
-
-The first saving to try is caching the fixed part of each prompt.
+- Caps per request: tokens, tool calls, retries.
+- Reserve the maximum cost before each call, settle after.
+- Separate budgets per workflow, and a daily cap on tier-2 calls.
+- Alerts at 50%, 75% and 90%.
+- Budget gone → hard cases get a reference number and wait. **Never** sent to the weaker model.
+- First saving to try: cache the fixed part of each prompt.
 
 ## 10. What can go wrong
 
-| Failure | What the customer sees | Design response |
-|---|---|---|
-| Large model slow or down | A handoff or a reference number | The circuit breaker opens and the router stops choosing tier 2. Use a second large model that passed the same tests, or human escalation |
-| Standard model down | Slower replies | A second standard model, or guided menus |
-| Claims or Refund API down | "I can't get your status right now" | Never answer from old data |
-| Policy RAG down | "A specialist will explain this" | Don't interpret policy without the text |
-| Provider rate limits | Queueing | Reserved capacity and a second provider |
-| Claim filing times out | One claim, not two | Request key, and check before retrying |
-| Retries pile up in an outage | Worse outage | Few, deadline-aware retries |
+| Failure | Response |
+|---|---|
+| Large model slow or down | Circuit breaker. Tested backup model, or queue with a reference number |
+| Standard model down | Backup model, or guided menus |
+| Claims or Refund API down | Say so. Never answer from old data |
+| Policy RAG down | Don't interpret policy. Offer a specialist |
+| Write times out | Same request key, check before retrying |
+| Retries pile up | Few, deadline-aware retries |
 
-**Degrade features, never correctness.** When the large model is down, the right move is "a specialist will reply", not a weaker model guessing about coverage.
+- **Degrade features, never correctness.**
+- **People can't take 175 hard cases a second.** In an outage, queue them. Only urgent ones go to a person right away.
 
 ## 11. Scaling and operations
 
-**What limits scale**
-
-| Limit | Response |
-|---|---|
-| Large-model capacity | Reserved throughput, sized from the ~58M tokens a minute above |
-| Claims APIs | Connection limits and a separate pool per workflow |
-| Queues | Bounded, with backpressure, so one workflow can't sink the others |
-| Stateless services | Scale out. Keep chat state in a shared store |
-
-**What to monitor**
-
-| Signal | Act when |
-|---|---|
-| p95 per workflow | Any workflow near 5 seconds. A global p95 hides slow refunds behind fast status checks |
-| Share of traffic on tier 2 | Rising without a reason |
-| Hard requests found on tier 1 | Any rise. That is the expensive mistake |
-| Cost per solved request | Rising |
-| Circuit breaker opens | Any |
+- **Large-model capacity:** reserve it (~58M tokens a minute at peak).
+- **Claims API:** ~1,000 status reads a second at peak. Check capacity early.
+- **Isolation:** separate pools and bounded queues per workflow.
+- **Stateless services:** scale out, chat state in a shared store.
+- **Monitor:** p95 per workflow (a global p95 hides slow refunds), tier-2 share, hard requests found on tier 1, cost per solved request, circuit breaker opens.
 
 ## 12. Rollout and value
 
-1. **Discovery and a cost baseline.** Agree on the targets.
-2. **Offline tests.** The router and both models pass the bars in section 8.
-3. **Claim status pilot.** Tier 0 only, for 1% of users.
-4. **Filing,** with request keys and saved submissions.
-5. **Refunds and disputes,** after compliance signs off.
-6. **Load and failure tests** at peak traffic.
-7. **Gradual rollout:** 1%, 5%, 25%, 50%, 100%. Move on only when quality, speed, cost and security hold.
+1. Offline tests pass the section 8 bars.
+2. Claim status pilot: tier 0 only, 1% of users.
+3. Filing, with request keys.
+4. Refunds and disputes, after compliance signs off.
+5. Load and failure tests at peak.
+6. Ramp 1% → 5% → 25% → 100% while quality, speed and cost hold.
 
-**Value:** the business measure is cost per solved request, not cost per model call. A cheap model that fails and sends people to the call centre isn't cheap.
+- **Value:** measure cost per solved request, not per model call.
 
 ## 13. Trade-offs
 
-| Choice | What we gave up | When to revisit |
+| Choice | Gave up | Revisit when |
 |---|---|---|
-| Three tiers and a router | Simplicity: more parts to test and run | If traffic or prices drop so far that one model is cheap enough |
-| Hard cases to a person when time or budget runs out | Some automation | When the large model reliably fits in 5 seconds |
-| Facts filled in by code | Natural phrasing around numbers | Never for money or status |
-| Router tuned to over-send to tier 2 | Some cost | After months of clean results on tier 1 |
+| Three tiers and a router | Simplicity | One model becomes cheap enough |
+| Queue hard cases when out of time or budget | Some automation | The large model fits in 5 s reliably |
+| Code fills in facts | Natural phrasing | Never, for money or status |
+| Router errs toward tier 2 | Some cost | Months of clean tier-1 results |
 
 ## 14. The two-minute answer
 
-> "At 30 million requests a day, I wouldn't send everything to the big model. I'd use three tiers. Status and other lookups are plain code calling the claims API: no model, under a second. Simple conversations like filing help go to a standard model. Hard cases like disputes and conflicting policy rules go to the large model.
+> "At 30 million requests a day, I wouldn't send everything to the big model. Three tiers: lookups like claim status are plain code calling the API, simple conversations go to a standard model, and disputes go to the large model.
 >
-> A cheap router picks the tier from intent, risk and a calibrated score. Risk rules override it: disputes always go up. The mistake I care about most is a hard case sent to the small model, so I tune for that first and cost second.
+> A cheap router picks the tier. Risk rules override it, and I tune it to catch hard cases first, because a hard case on the small model is the costly mistake.
 >
-> The 5 seconds is one deadline stamped at the gateway, and each step uses what's left. If a hard case can't finish in time, the customer gets a reference number and the case goes to a person or a background task. I track resolution time separately so nobody can game the target.
+> One 5-second deadline is set at sign-in and every step uses what's left. For hard cases I fetch the evidence first and call the large model once. If it can't finish in time, the customer gets a reference number.
 >
-> For cost, about 60% of traffic needs no model, which cuts the bill by roughly 70% against large-model-only. Budgets are reserved before each call and capped per workflow. When the budget runs out, hard cases go to people, never down to the weaker model.
+> Routing cuts cost by about 70%. Budgets are reserved per call and capped per workflow. If the budget or the large model runs out, hard cases wait in a queue, never on the weaker model.
 >
-> For safety, models explain and systems decide. Every action a model proposes goes through a policy and authorization engine before the tool execution gateway runs it. Status and amounts come from the claims and refund APIs, and a validator checks every amount and policy citation before the answer goes out.
->
-> To convince the engineering director, I'd show three options side by side, large only, small only and routed, with cost, quality and risk for each, and prove the numbers with a pilot before asking for the full build."
+> Models explain, systems decide: actions go through an authorization engine, writes carry request keys, and a validator checks every amount and citation against the APIs."
 
 ## 15. Follow-up questions
 
 <details>
-<summary><b>How do you know the standard model is good enough for simple requests?</b></summary>
+<summary><b>How do you know the standard model is good enough?</b></summary>
 
-Run both models on the same labelled set, with the same tools and data, and compare against expert answers, not against the large model. Check the router separately. A router can be 95% accurate overall and still send 4% of hard requests to the small model, which fails launch. Use code checks for status, amounts and actions, and an LLM judge only for wording, checked against experts.
+- Run both models on the same labelled set, scored against experts, not the large model.
+- Check the router separately. 95% overall accuracy can still hide 4% of hard cases on the small model.
+- Code checks for status, amounts and actions. LLM judge only for wording, checked against experts.
 </details>
 
 <details>
-<summary><b>What if the assistant tells someone the wrong thing about coverage or a refund?</b></summary>
+<summary><b>What if it gives wrong coverage or refund information?</b></summary>
 
-Prevention: amounts are filled in from systems, policy answers must cite the policy version for the incident date, every amount is checked against records, and missing or conflicting evidence leads to a handoff instead of a guess. If it happens anyway: find every affected conversation from the audit log, tell compliance, correct it with the customers, stop that path, and add the case to the test set.
+- **Prevent:** amounts from systems, policy citations required, conflicts → handoff, not a guess.
+- **If it happens:** find affected chats in the audit log, tell compliance, correct with customers, stop that path, add the case to the tests.
 </details>
 
 <details>
-<summary><b>When does it hand off to a person, and how does the person get the context?</b></summary>
+<summary><b>When does it hand off to a person?</b></summary>
 
-When the customer asks, on disputes and conflicting rules, suspected fraud, missing evidence, two failed attempts, large refunds needing approval, or when time runs out. The handoff carries a summary, the claim, verified facts, what the customer expects, what was already done, the reason and links to the evidence. The customer shouldn't have to repeat anything, though a sensitive action may need identity checked again.
+- Customer asks, disputes, conflicting rules, suspected fraud, missing evidence, two failed attempts, large refunds.
+- Pass a summary, verified facts, what was done, the reason and evidence links, so the customer never repeats themselves.
 </details>
 
 <details>
-<summary><b>Claims data is sensitive. How do you handle personal data, retention and audit?</b></summary>
+<summary><b>How do you handle personal data and audit?</b></summary>
 
-The model sees placeholders, not SSNs or account numbers. Data is encrypted in transit and at rest, in approved regions, under no-training contracts with providers. Logs keep redacted metadata and references, with set retention. The audit trail records each decision: router choice, versions, policies used, tool calls, checks, approvals and cost.
+- Placeholders for the model. Encryption in transit and at rest. Approved regions. No-training contracts.
+- Logs keep redacted metadata with set retention. Audit records every decision and its versions.
 </details>
 
 <details>
-<summary><b>Claim status changes all the time. How do you avoid stale answers?</b></summary>
+<summary><b>How do you avoid stale claim status?</b></summary>
 
-Status, refund state and amounts are always read live from the claims system. They are never cached or searched as documents. If the system can't promise the latest value, show an "as of" time. If it's down, say so. Cache only things that change slowly, such as FAQs and filing instructions, with versioned keys and an expiry time.
+- Status and amounts are always read live. Never cached, never from RAG.
+- Show an "as of" time if freshness isn't guaranteed. If the API is down, say so.
+- Cache only slow-changing content, such as FAQs, with an expiry time.
 </details>
 
 <details>
-<summary><b>How do you show the cost of each workflow?</b></summary>
+<summary><b>How do you show cost per workflow?</b></summary>
 
-Tag every request with a trace ID, workflow and tier, and log tokens and cost per step. Using the section 9 numbers and an assumed tier mix per workflow:
+- Tag every request with workflow and tier, and log tokens and cost per step.
 
-| Workflow | Requests per day | Per day | Share |
+| Workflow | Per day | Share |
+|---|---|---|
+| Claim status | $5,400 | 6% |
+| Filing | $29,700 | 31% |
+| Refunds and disputes | $59,400 | 63% |
+
+- Refunds are 15% of traffic and nearly two thirds of the cost, so tune there first.
+</details>
+
+<details>
+<summary><b>Bots, or a surge after a natural disaster?</b></summary>
+
+- Bots: firewall, bot detection, rate limits.
+- Surge: autoscaling won't fix provider quotas or the claims database. Rank the work: new claims first, status on the code path, disputes to background.
+- Separate pools per workflow, and request keys so retries don't duplicate claims.
+</details>
+
+<details>
+<summary><b>How would you convince the engineering director?</b></summary>
+
+| | Large only | Standard only | Routed |
 |---|---|---|---|
-| Claim status | 18M | $5,400 | 6% |
-| Filing | 7.5M | $29,700 | 31% |
-| Refunds and disputes | 4.5M | $59,400 | 63% |
+| Cost per month | $9.3M | $3.1M | $2.8M |
+| Disputes | Good | Fails | Good, or a person |
+| Model outage | All stops | All stops | Status still works |
+| Build effort | Lowest | Low | Highest |
 
-Refunds are 15% of traffic and nearly two thirds of the cost, so that's where tuning pays. Reconcile these figures with provider invoices every month.
-</details>
-
-<details>
-<summary><b>How do you handle bots, or a surge of claims after a natural disaster?</b></summary>
-
-Bots: a web firewall, bot detection, and per-user and global rate limits. A disaster can bring 10 times the usual claims, and autoscaling won't help when the limit is the provider quota or the claims database. So rank the work: new claims first, then status on the fast code path, while disputes move to background handling. Keep each workflow in its own pool, and use request keys so retries don't create duplicate claims. Agree the ranking with the business and compliance teams in advance.
+- Admit the extra effort. Start with tier 0 and one model, and prove the numbers with a 1% pilot.
 </details>
 
 <details>
 <summary><b>How do you tune the router over time?</b></summary>
 
-Watch, per request type: task success, how often people correct the answer, escalations, repeat contacts within 7 days, cost per solved request, and hard cases found on tier 1. On a sample, run both models in the background with no side effects, such as filing a claim, and compare. Move a type down a tier when the cheaper path matches quality. Move it up when it misses exclusions. When both fail, fix the data or tools instead. Pick the cheapest threshold that still passes the bars on validation data, confirm it on the held-out test, then roll out step by step.
+- Watch per request type: success, corrections, escalations, repeat contacts, cost per solved request.
+- Shadow-run both models on a sample, with no side effects.
+- Move a type down when the cheaper tier matches quality, up when it misses exclusions.
+- Pick the cheapest threshold that passes the bars on validation data, confirm on the held-out test, then ramp.
 </details>
 
 ## 16. Common mistakes
 
 - Sending every request to the large model.
-- Answering live claim status from cached or searched documents.
-- Trusting the model's own confidence as the routing signal.
-- Reporting overall router accuracy and ignoring hard cases sent to the small model.
-- Falling back to a weaker model for disputes during an outage.
-- Promising every dispute resolves in 5 seconds.
+- Answering claim status from a cache or RAG.
+- Routing on the model's own confidence.
+- Ignoring hard cases sent to the small model.
+- Falling back to a weaker model for disputes.
 - Letting a model state a refund amount.
-- Measuring cost per call instead of cost per solved request.
+- Retrying a write without a request key.
+- Measuring cost per call instead of per solved request.
