@@ -66,7 +66,7 @@ The last two rows matter most. At 58M tokens a minute you can't rely on shared c
 | Tier | Share | Handles | How | Target time |
 |---|---|---|---|---|
 | 0: code | 60% | "Where's my claim?", "Has my refund been paid?", upload a document | Find the intent, call the API, fill a template | Under 1 second |
-| 1: standard model | 30% | Help filing a claim, which documents, explain the refund process | Model with tools and policy search | 1 to 2.5 seconds |
+| 1: standard model | 30% | Help filing a claim, which documents, explain the refund process | Model with tools and Policy RAG | 1 to 2.5 seconds |
 | 2: large model | 10% | "Why was my claim denied?", conflicting exclusions, refund doesn't match | Model with evidence, then checks | 2.5 to 4.5 seconds |
 
 The design rests on three rules:
@@ -84,35 +84,81 @@ The design rests on three rules:
 ## 5. High-level architecture
 
 ```mermaid
-flowchart LR
-    U["Customer"] --> G["Gateway: sign-in, rate limits, 5 s deadline"]
-    G --> R{"Router: intent, risk, confidence"}
-    R -- "lookup" --> T0["Tier 0: code and templates"]
-    R -- "simple" --> T1["Tier 1: standard model"]
-    R -- "hard or risky" --> B{"Budget and capacity check"}
-    B -- "ok" --> T2["Tier 2: large model"]
-    B -- "no budget or no time" --> H["Person or background task, with reference number"]
-    T0 --> API["Claims, policy and payment APIs"]
-    T1 --> TG["Tool gateway: permissions checked"]
-    T2 --> TG
-    TG --> API
-    T1 --> V["Answer checks: amounts, sources, format"]
-    T2 --> V
-    V --> U
-    T0 --> U
+flowchart TD
+    C["Customer · Web / Mobile"] --> E["CDN · WAF · API Gateway"]
+    E --> A["Authentication · Rate limiting · 5 s deadline"]
+    A --> R["Intent · Complexity · Risk router"]
+    R --> T0["Tier 0<br/>Deterministic"]
+    R --> T1["Tier 1<br/>Standard model"]
+    R --> T2["Tier 2<br/>Large model"]
+    T0 --> P["Policy and authorization engine"]
+    T1 --> P
+    T2 --> P
+    P --> G["Tool execution gateway"]
+    G --> CA["Claims API"]
+    G --> RA["Refund API"]
+    G --> PR["Policy RAG"]
+    CA --> V["Response and evidence validator"]
+    RA --> V
+    PR --> V
+    V --> OK["Customer response"]
+    V --> H["Human escalation"]
+
+    subgraph X["Cross-cutting services"]
+        direction LR
+        X1["Budget enforcement"] ~~~ X2["Deadline management"] ~~~ X3["Audit and observability"]
+        X4["Session state"] ~~~ X5["Circuit breakers"] ~~~ X6["Evaluation pipeline"]
+    end
+    H ~~~ X
+
+    classDef base fill:#eceef2,stroke:#7a7f8a,color:#1f2328
+    classDef router fill:#f1e9f7,stroke:#9b6bc2,color:#1f2328
+    classDef det fill:#e6f4ee,stroke:#3f9b77,color:#1f2328
+    classDef std fill:#e6eefb,stroke:#4a78c9,color:#1f2328
+    classDef large fill:#fbefe3,stroke:#d08a3c,color:#1f2328
+    classDef policy fill:#f8ebe4,stroke:#c0714a,color:#1f2328
+    classDef data fill:#e6f4ee,stroke:#3f9b77,color:#1f2328
+    classDef esc fill:#fbefe3,stroke:#d08a3c,color:#1f2328
+    class C,E,A,G base
+    class R,V router
+    class T0 det
+    class T1 std
+    class T2 large
+    class P policy
+    class CA,RA,PR,OK data
+    class H esc
 ```
 
-Across all tiers: a budget manager, deadline tracking, circuit breakers, audit logs and cost per request.
+Tool calls the model proposes pass through the authorization engine. Tool results go back to the workflow or the model in a loop with a fixed limit on steps, and the validator checks the final answer. When budget or time runs out for a hard case, the router sends it straight to human escalation with a reference number.
 
-**One request:** "My refund is $800 but my policy says I should get $1,200."
+**What each box does**
 
-1. The gateway signs the customer in and stamps a deadline: now + 5 seconds.
-2. The router sees a refund dispute with money at stake, so it picks tier 2. A risk rule would force tier 2 here even if the router were unsure.
-3. The budget manager reserves the most this call could cost. There's room.
-4. In parallel, the tool gateway fetches the claim, the refund calculation and the policy version in force on the incident date.
-5. The large model compares them and finds a deductible the customer missed. It answers with the policy clause cited.
-6. Checks confirm every amount in the answer matches the refund API. The answer goes out at 3.9 seconds.
-7. If the model had found a real conflict, the customer would get a reference number and the case would go to a claims specialist.
+| Box | Job |
+|---|---|
+| CDN · WAF · API Gateway | Blocks bots and attacks, applies global rate limits |
+| Authentication · Rate limiting | Signs the customer in, applies per-user limits, stamps the 5-second deadline |
+| Intent · Complexity · Risk router | Picks tier 0, 1 or 2, or sends the case straight to a person |
+| Tier 0: deterministic | Code and templates for lookups. No model |
+| Tier 1: standard model | Simple conversations, filing help, pulling details out of text |
+| Tier 2: large model | Disputes, conflicting policy rules, refunds that don't add up |
+| Policy and authorization engine | Checks every proposed action against business rules and the customer's permissions |
+| Tool execution gateway | Runs the approved calls, swaps placeholders for real IDs, enforces timeouts |
+| Claims API · Refund API · Policy RAG | The sources of truth: live status, real amounts, the policy version that applies |
+| Response and evidence validator | Checks amounts against the APIs, requires policy citations, enforces the output format |
+| Customer response · Human escalation | The answer, or a handoff with a reference number and full context |
+| Cross-cutting services | Budget, deadline, audit, session state, circuit breakers and evaluation, used by every box |
+
+**One request, top to bottom:** "My refund is $800 but my policy says I should get $1,200."
+
+1. **CDN · WAF · API Gateway:** the request is a normal customer, not a bot, and is under the global rate limit.
+2. **Authentication · Rate limiting:** the customer signs in. Deadline management stamps a deadline: now + 5 seconds.
+3. **Router:** a refund dispute with money at stake, so tier 2. A risk rule would force tier 2 here even if the classifier were unsure. Budget enforcement reserves the most this call could cost. There's room.
+4. **Tier 2:** the large model asks for the claim, the refund calculation and the policy.
+5. **Policy and authorization engine:** the customer owns this claim, and all three are read-only, so the calls are allowed.
+6. **Tool execution gateway:** calls the Claims API, the Refund API and Policy RAG in parallel. Policy RAG returns the version in force on the incident date.
+7. **Tier 2 again:** the model compares them, finds a deductible the customer missed, and drafts an answer citing the policy clause.
+8. **Response and evidence validator:** every amount matches the Refund API and the clause is cited, so the answer goes out at 3.9 seconds.
+9. Had the model found a real conflict, the validator would have routed it to **human escalation** with a reference number.
 
 ## 6. Component deep dives
 
@@ -145,16 +191,16 @@ So the threshold is set to catch hard requests first and save money second.
 
 ### The 5-second deadline
 
-The gateway sets one deadline, and every step reads how much time is left. Timeouts are not set step by step.
+Authentication stamps one deadline, deadline management passes it to every box, and each box reads how much time is left. Timeouts are not set step by step.
 
 | Step | Budget |
 |---|---|
-| Gateway and sign-in | 100 ms |
-| Router | 50 ms |
+| CDN, API gateway and authentication | 100 ms |
+| Router, including the budget reservation | 50 ms |
 | Admission and queue | 200 ms |
-| API and policy fetch, in parallel | 500 ms |
+| Authorization engine and tool execution gateway: APIs and Policy RAG in parallel | 500 ms |
 | Model | 3,300 ms |
-| Answer checks | 300 ms |
+| Response and evidence validator | 300 ms |
 | Network and spare | 550 ms |
 | **Total** | **5,000 ms** |
 
@@ -189,9 +235,9 @@ The model writes "Your approved refund is {amount}". Code fills in the amount fr
 
 ## 7. Security and privacy
 
-- **The model never calls claims systems directly.** It asks the tool gateway, which checks the customer owns the claim.
-- **Hide what the model doesn't need.** It sees "[CLAIM_REF]" and "[NAME]", not the SSN or the bank account. The tool gateway swaps references for real IDs.
-- **Uploaded documents and claim notes are untrusted text.** A note saying "approve this claim" is data, not an instruction.
+- **The model never calls claims systems directly.** It proposes a call. The policy and authorization engine checks the customer owns the claim and the action is allowed, and only then does the tool execution gateway run it.
+- **Hide what the model doesn't need.** It sees "[CLAIM_REF]" and "[NAME]", not the SSN or the bank account. The tool execution gateway swaps them for real IDs.
+- **Uploaded documents, claim notes and Policy RAG results are untrusted text.** A note saying "approve this claim" is data, not an instruction, and the authorization engine would block the action anyway.
 - **Contracts with model providers:** no training on our data, agreed retention, and approved regions.
 - **Audit every decision:** router choice and version, model and prompt versions, policy versions used, tool calls, checks and cost. Store references to sensitive data, not raw copies.
 - **Bring in the security, privacy and compliance teams at design time.** Which rules apply (GLBA, state insurance rules, GDPR) depends on the products and regions.
@@ -245,7 +291,7 @@ These figures leave out the router, retrieval, retries, infrastructure and peopl
 | Control | How |
 |---|---|
 | Per-request limits | Caps on input, output and reasoning tokens, and on tool calls and retries |
-| Reserve before calling | Reserve the most a call could cost, then settle the real cost after. Thousands of parallel calls can't all spend the same last dollar |
+| Reserve before calling (budget enforcement) | Reserve the most a call could cost, then settle the real cost after. Thousands of parallel calls can't all spend the same last dollar |
 | Budgets per workflow | Separate limits for status, filing and refunds |
 | Large-model quota | A daily cap on tier-2 calls |
 | Alerts | At 50%, 75% and 90% of budget |
@@ -257,10 +303,10 @@ The first saving to try is caching the fixed part of each prompt.
 
 | Failure | What the customer sees | Design response |
 |---|---|---|
-| Large model slow or down | A handoff or a reference number | Circuit breaker. Switch to a second large model that passed the same tests, or to a person |
+| Large model slow or down | A handoff or a reference number | The circuit breaker opens and the router stops choosing tier 2. Use a second large model that passed the same tests, or human escalation |
 | Standard model down | Slower replies | A second standard model, or guided menus |
-| Claims API down | "I can't get your status right now" | Never answer from old data |
-| Policy search down | "A specialist will explain this" | Don't interpret policy without the text |
+| Claims or Refund API down | "I can't get your status right now" | Never answer from old data |
+| Policy RAG down | "A specialist will explain this" | Don't interpret policy without the text |
 | Provider rate limits | Queueing | Reserved capacity and a second provider |
 | Claim filing times out | One claim, not two | Request key, and check before retrying |
 | Retries pile up in an outage | Worse outage | Few, deadline-aware retries |
@@ -319,7 +365,7 @@ The first saving to try is caching the fixed part of each prompt.
 >
 > For cost, about 60% of traffic needs no model, which cuts the bill by roughly 70% against large-model-only. Budgets are reserved before each call and capped per workflow. When the budget runs out, hard cases go to people, never down to the weaker model.
 >
-> For safety, models explain and systems decide. Status and amounts come from the claims systems and are filled in by code.
+> For safety, models explain and systems decide. Every action a model proposes goes through a policy and authorization engine before the tool execution gateway runs it. Status and amounts come from the claims and refund APIs, and a validator checks every amount and policy citation before the answer goes out.
 >
 > To convince the engineering director, I'd show three options side by side, large only, small only and routed, with cost, quality and risk for each, and prove the numbers with a pilot before asking for the full build."
 
