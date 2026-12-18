@@ -14,6 +14,8 @@ A system design framework and seven worked case studies for enterprise AI. Desig
 4. Practise the [follow-up questions](framework/08-follow-up-questions.md).
 5. Score yourself with the [scorecard](framework/07-scorecard.md).
 
+Need a refresher first? Review the [AI basics](ai-basics/README.md): 140 questions on generative AI, RAG, agents, LLMs, MCP, vector databases and prompt engineering.
+
 ## The seven cases
 
 | # | Case | Domain | The hard part |
