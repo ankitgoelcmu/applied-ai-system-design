@@ -235,7 +235,7 @@ def route_after_validation(state):
 
 ## 7. Security and privacy
 
-Answer the [five security questions](../framework/04-security-and-privacy.md#five-questions-to-answer-in-every-design):
+Answer the [five security questions](../framework/README.md#security-five-questions):
 
 | Question | Answer |
 |---|---|

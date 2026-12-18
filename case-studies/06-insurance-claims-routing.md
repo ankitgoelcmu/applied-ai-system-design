@@ -163,7 +163,7 @@ flowchart TD
 - **A tested backup for each tier,** from a second provider, so an outage doesn't stop the service.
 - **A model gateway** in front of all models: keys, quotas, fallback, version pinning and cost per call in one place.
 - **Pin versions.** A provider update is a release: rerun the test set before switching.
-- More detail: [open or closed model](../framework/08-follow-up-questions.md#12-open-or-closed-model-how-do-you-choose).
+- More detail: [open or closed model](../framework/follow-up-questions.md#12-open-or-closed-model-how-do-you-choose).
 
 ### The 5-second deadline
 
@@ -207,7 +207,7 @@ flowchart TD
 
 ## 7. Security, privacy and the CISO
 
-Answer the [five security questions](../framework/04-security-and-privacy.md#five-questions-to-answer-in-every-design):
+Answer the [five security questions](../framework/README.md#security-five-questions):
 
 | Question | Answer |
 |---|---|

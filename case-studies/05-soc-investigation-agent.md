@@ -182,7 +182,7 @@ Replay past cases with known outcomes. Real attacks are rare, so add simulated o
 | Hostile text changes the result | Same case with and without the text | Zero downgrades |
 | Report is useful | Analyst agrees without redoing the work | 80% |
 
-**Why 300?** Zero misses in 300 attack cases supports a miss rate below about 1%, with 95% confidence. Zero misses in 30 supports only "below about 10%". See [evaluation](../framework/05-evaluation.md#how-many-cases-do-you-need).
+**Why 300?** Zero misses in 300 attack cases supports a miss rate below about 1%, with 95% confidence. Zero misses in 30 supports only "below about 10%". See [evaluation](../framework/README.md#evaluation).
 
 Don't report overall accuracy. If 1% of cases are real attacks, a system that closes everything is 99% accurate and useless.
 

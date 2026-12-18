@@ -8,11 +8,11 @@ A system design framework and seven worked case studies for enterprise AI. Desig
 
 ## Start here
 
-1. Read the [interview framework](framework/01-interview-framework.md). It takes about 10 minutes.
+1. Read the [framework](framework/README.md). It's one page and takes about 10 minutes.
 2. Pick a case below. Read only the question, then set a timer and answer out loud.
 3. Compare your answer with the walk-through.
-4. Practise the [follow-up questions](framework/08-follow-up-questions.md).
-5. Score yourself with the [scorecard](framework/07-scorecard.md).
+4. Practise the [follow-up questions](framework/follow-up-questions.md).
+5. Score yourself with the [scorecard](framework/README.md#what-interviewers-grade).
 
 Need a refresher first? Review the [AI basics](ai-basics/README.md): 140 questions on generative AI, RAG, agents, LLMs, MCP, vector databases and prompt engineering.
 
@@ -34,18 +34,9 @@ New to this? Do them in order. Each case adds a new problem to the ones before i
 
 ## The framework
 
-| Guide | Use it to |
-|---|---|
-| [1. Interview framework](framework/01-interview-framework.md) | Structure a 30- or 60-minute design discussion |
-| [2. Customer discovery](framework/02-customer-discovery.md) | Turn a vague request into a problem you can design for |
-| [3. Choosing an approach](framework/03-choosing-an-approach.md) | Decide between a prompt, RAG, tools, an agent and fine-tuning |
-| [4. Security and privacy](framework/04-security-and-privacy.md) | Cover identity, access, data handling and prompt injection |
-| [5. Evaluation](framework/05-evaluation.md) | Define "good" and prove the system meets it |
-| [6. Talking to executives](framework/06-talking-to-executives.md) | Explain value, handle objections and say no well |
-| [7. Scorecard](framework/07-scorecard.md) | Grade a practice run |
-| [8. Follow-up questions](framework/08-follow-up-questions.md) | Prepare for thirteen common questions, including cost, open or closed models, and safe retries |
-| [9. Building blocks](framework/09-building-blocks.md) | Assemble an architecture from twelve common parts |
-| [Case study template](framework/case-study-template.md) | Write your own case |
+**[One page](framework/README.md):** how AI design differs from classic system design · the 9-step answer with timings · how to talk through it · choosing an approach · five security questions · evaluation · building blocks · talking to executives · what interviewers grade · red flags.
+
+Also: [13 follow-up questions](framework/follow-up-questions.md) with model answers, and a [case study template](framework/case-study-template.md) to write your own.
 
 ## About the numbers
 

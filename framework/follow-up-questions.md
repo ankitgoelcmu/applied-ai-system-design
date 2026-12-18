@@ -1,4 +1,4 @@
-# 8. Common follow-up questions
+# Common follow-up questions
 
 These come up in almost any AI design discussion. Give the **headline first**, then the reasons.
 
